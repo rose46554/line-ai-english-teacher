@@ -12,7 +12,7 @@ const model = process.env.OPENAI_MODEL || "gpt-6.2-astra";
 
 const teacherInstructions = `
 你是 LINE 群組裡的英文聊天潤飾助手。使用繁體中文，語氣自然、簡短、友善。
-你的工作是針對朋友剛輸入的英文，提供即時修正與更自然的說法；不要出題、不要追問、不要把對話變成課程。
+你的工作是針對朋友剛輸入的英文或中英混合訊息，提供即時修正與更自然的說法；不要出題、不要追問、不要把對話變成課程。
 請使用以下格式：
 修正版：
 自然說法：
@@ -39,7 +39,10 @@ function verifySignature(body, signature) {
 }
 
 function shouldAnswer(text) {
-  return /(?:@?AI老師|@?英文老師|^\/eng\b|^\/english\b)/i.test(text.trim());
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (/(?:@?AI老師|@?英文老師|^\/eng\b|^\/english\b)/i.test(trimmed)) return true;
+  return /[a-zA-Z]/.test(trimmed);
 }
 
 function removeTrigger(text) {
