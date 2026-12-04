@@ -1,0 +1,132 @@
+import http from "node:http";
+import crypto from "node:crypto";
+import dotenv from "dotenv";
+
+dotenv.config();
+
+const port = Number(process.env.PORT || 3000);
+const lineSecret = process.env.LINE_CHANNEL_SECRET;
+const lineToken = process.env.LINE_CHANNEL_ACCESS_TOKEN;
+const openaiKey = process.env.OPENAI_API_KEY;
+const model = process.env.OPENAI_MODEL || "gpt-6.2-astra";
+
+const teacherInstructions = `
+你是 LINE 群組裡的英文聊天潤飾助手。使用繁體中文，語氣自然、簡短、友善。
+你的工作是針對朋友剛輸入的英文，提供即時修正與更自然的說法；不要出題、不要追問、不要把對話變成課程。
+請使用以下格式：
+修正版：
+自然說法：
+簡短原因：
+如果原句已經正確，只需說「這句沒問題」，並在有幫助時提供一個更口語的替代說法。
+保留原本想表達的語氣（例如正式、口語、開玩笑或曖昧）；不要過度糾正，一次最多指出三個重點。
+`.trim();
+
+function requireConfig() {
+  const missing = [
+    ["LINE_CHANNEL_SECRET", lineSecret],
+    ["LINE_CHANNEL_ACCESS_TOKEN", lineToken],
+    ["OPENAI_API_KEY", openaiKey],
+  ].filter(([, value]) => !value).map(([name]) => name);
+  if (missing.length) throw new Error(`Missing environment variables: ${missing.join(", ")}`);
+}
+
+function verifySignature(body, signature) {
+  if (!signature || !lineSecret) return false;
+  const digest = crypto.createHmac("sha256", lineSecret).update(body).digest("base64");
+  const expected = Buffer.from(digest);
+  const received = Buffer.from(signature);
+  return expected.length === received.length && crypto.timingSafeEqual(expected, received);
+}
+
+function shouldAnswer(text) {
+  return /(?:@?AI老師|@?英文老師|^\/eng\b|^\/english\b)/i.test(text.trim());
+}
+
+function removeTrigger(text) {
+  return text.replace(/(?:@?AI老師|@?英文老師|^\/eng\b|^\/english\b)/i, "").trim();
+}
+
+async function askOpenAI(userText) {
+  const response = await fetch("https://api.openai.com/v1/responses", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${openaiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      instructions: teacherInstructions,
+      input: userText || "使用者只輸入了觸發詞，請簡短回覆：請貼上想潤飾的英文句子。",
+      max_output_tokens: 500,
+    }),
+  });
+  if (!response.ok) throw new Error(`OpenAI request failed: ${response.status} ${await response.text()}`);
+  const data = await response.json();
+  return data.output_text?.trim() || "我暫時無法產生回覆，請稍後再試。";
+}
+
+async function replyToLine(replyToken, text) {
+  const response = await fetch("https://api.line.me/v2/bot/message/reply", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${lineToken}`,
+    },
+    body: JSON.stringify({ replyToken, messages: [{ type: "text", text: text.slice(0, 5000) }] }),
+  });
+  if (!response.ok) throw new Error(`LINE reply failed: ${response.status} ${await response.text()}`);
+}
+
+async function handleWebhook(payload) {
+  for (const event of payload.events || []) {
+    if (event.type !== "message" || event.message?.type !== "text" || !event.replyToken) continue;
+    const text = event.message.text;
+    if (!shouldAnswer(text)) continue;
+    try {
+      const answer = await askOpenAI(removeTrigger(text));
+      await replyToLine(event.replyToken, answer);
+    } catch (error) {
+      console.error(error);
+      await replyToLine(event.replyToken, "抱歉，英文老師現在暫時休息中，請稍後再試。" ).catch(console.error);
+    }
+  }
+}
+
+const server = http.createServer((request, response) => {
+  if (request.method === "GET" && request.url === "/health") {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ ok: true }));
+    return;
+  }
+  if (request.method !== "POST" || request.url !== "/webhook") {
+    response.writeHead(404);
+    response.end("Not found");
+    return;
+  }
+
+  const chunks = [];
+  request.on("data", (chunk) => chunks.push(chunk));
+  request.on("end", async () => {
+    const rawBody = Buffer.concat(chunks);
+    if (!verifySignature(rawBody, request.headers["x-line-signature"])) {
+      response.writeHead(401);
+      response.end("Invalid signature");
+      return;
+    }
+    response.writeHead(200);
+    response.end("OK");
+    try {
+      await handleWebhook(JSON.parse(rawBody.toString("utf8")));
+    } catch (error) {
+      console.error(error);
+    }
+  });
+});
+
+try {
+  requireConfig();
+  server.listen(port, () => console.log(`LINE AI English teacher listening on port ${port}`));
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
