@@ -77,7 +77,16 @@ async function askGroq(userText) {
   });
   if (!response.ok) throw new Error(`Groq request failed: ${response.status} ${await response.text()}`);
   const data = await response.json();
-  return data.choices?.[0]?.message?.content?.trim() || "我暫時無法產生回覆，請稍後再試。";
+  const rawContent = data.choices?.[0]?.message?.content;
+  const content = Array.isArray(rawContent)
+    ? rawContent.map((part) => typeof part === "string" ? part : part?.text || "").join("").trim()
+    : typeof rawContent === "string" ? rawContent.trim() : "";
+
+  if (!content) {
+    console.error("Groq returned no usable content:", JSON.stringify(data));
+    throw new Error("Groq returned no usable content");
+  }
+  return content;
 }
 
 async function replyToLine(replyToken, text) {
