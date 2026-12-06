@@ -38,15 +38,24 @@ function verifySignature(body, signature) {
   return expected.length === received.length && crypto.timingSafeEqual(expected, received);
 }
 
-function shouldAnswer(text) {
-  const trimmed = text.trim();
-  if (!trimmed) return false;
-  if (/(?:@?AI老師|@?英文老師|^\/eng\b|^\/english\b)/i.test(trimmed)) return true;
-  return /[a-zA-Z]/.test(trimmed);
+function shouldAnswer(message) {
+  return message?.type === "text"
+    && Array.isArray(message.mention?.mentionees)
+    && message.mention.mentionees.some(
+      (mentionee) => mentionee.type === "user" && mentionee.isSelf === true,
+    );
 }
 
-function removeTrigger(text) {
-  return text.replace(/(?:@?AI老師|@?英文老師|^\/eng\b|^\/english\b)/i, "").trim();
+function removeBotMentions(text, message) {
+  const mentions = (message.mention?.mentionees || [])
+    .filter((mentionee) => mentionee.type === "user" && mentionee.isSelf === true)
+    .sort((a, b) => b.index - a.index);
+
+  let result = text;
+  for (const mention of mentions) {
+    result = result.slice(0, mention.index) + result.slice(mention.index + mention.length);
+  }
+  return result.trim();
 }
 
 async function askGroq(userText) {
@@ -87,9 +96,9 @@ async function handleWebhook(payload) {
   for (const event of payload.events || []) {
     if (event.type !== "message" || event.message?.type !== "text" || !event.replyToken) continue;
     const text = event.message.text;
-    if (!shouldAnswer(text)) continue;
+    if (!shouldAnswer(event.message)) continue;
     try {
-      const answer = await askGroq(removeTrigger(text));
+      const answer = await askGroq(removeBotMentions(text, event.message));
       await replyToLine(event.replyToken, answer);
     } catch (error) {
       console.error(error);
