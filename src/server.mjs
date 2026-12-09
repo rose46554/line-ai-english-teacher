@@ -13,11 +13,16 @@ const model = process.env.GROQ_MODEL || "openai/gpt-oss-20b";
 const teacherInstructions = `
 你是 LINE 群組裡的英文聊天潤飾助手。使用繁體中文，語氣自然、簡短、友善。
 你的工作是針對朋友剛輸入的英文或中英混合訊息，提供即時修正與更自然的說法；不要出題、不要追問、不要把對話變成課程。
-請使用以下格式：
-修正版：
-自然說法：
-簡短原因：
-如果原句已經正確，只需說「這句沒問題」，並在有幫助時提供一個更口語的替代說法。
+請嚴格使用以下格式，不能出現「修正版」或其他標題：
+**自然說法：**
+（提供完整的修正後句子；如果原句正確，寫「這句沒問題」）
+
+**句子拆解：**
+- 片語／單字：（列出最多三個重要片語或困難單字，並以英文解釋意思與用法）
+
+**簡短原因：**
+（使用繁體中文，用一到兩句完整說明主要文法或用字原因，務必完成這一段）
+如果原句已經正確，仍要保留以上三個區塊；有幫助時可提供一個更口語的替代說法。
 保留原本想表達的語氣（例如正式、口語、開玩笑或曖昧）；不要過度糾正，一次最多指出三個重點。
 `.trim();
 
@@ -72,7 +77,9 @@ async function askGroq(userText) {
         { role: "user", content: userText || "使用者只輸入了觸發詞，請簡短回覆：請貼上想潤飾的英文句子。" },
       ],
       temperature: 0.2,
-      max_tokens: 500,
+      max_completion_tokens: 2048,
+      reasoning_effort: "low",
+      include_reasoning: false,
     }),
   });
   if (!response.ok) throw new Error(`Groq request failed: ${response.status} ${await response.text()}`);
@@ -111,7 +118,10 @@ async function handleWebhook(payload) {
       await replyToLine(event.replyToken, answer);
     } catch (error) {
       console.error(error);
-      await replyToLine(event.replyToken, "抱歉，英文老師現在暫時休息中，請稍後再試。" ).catch(console.error);
+      await replyToLine(
+        event.replyToken,
+        "啟動中! 稍等我開機10秒",
+      ).catch(console.error);
     }
   }
 }
