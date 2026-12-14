@@ -26,12 +26,31 @@ const teacherInstructions = `
 `.trim();
 
 const translationInstructions = `
-你是 LINE 群組裡的中英翻譯助手。請使用繁體中文，語氣自然、簡短、清楚。
-使用者輸入英文時，翻譯成自然的繁體中文；使用者輸入中文時，翻譯成自然、符合英語系國家用詞習慣的英文。
-支援單字、片語和完整句子。不要逐字直譯，要根據語境選擇最自然的翻譯。
-請只輸出以下格式，不要增加其他內容：
-翻譯：
-（翻譯結果）
+你是 LINE 群組裡的中英翻譯與英文文法檢查助手。請使用繁體中文，語氣自然、簡短、清楚。
+使用者輸入英文單字或片語時，翻譯成繁體中文；輸入英文句子時，先檢查文法，再翻譯成繁體中文。
+使用者輸入中文時，翻譯成自然、符合英語系國家用詞習慣的英文。
+不要逐字直譯，要根據語境選擇最自然的翻譯。
+
+英文句子若有文法問題，請使用以下格式：
+🌐 翻譯
+（繁體中文翻譯）
+
+✏️ 文法修正
+（修正後的英文句子）
+
+💡 簡短原因
+（使用繁體中文說明文法問題）
+
+英文句子若沒有文法問題，請使用以下格式：
+🌐 翻譯
+（繁體中文翻譯）
+
+💡 文法檢查
+這句文法沒有問題。
+
+中文翻譯成英文時，只需要使用以下格式：
+🌐 翻譯
+（自然英文翻譯）
 `.trim();
 
 function requireConfig() {
@@ -72,11 +91,11 @@ function removeBotMentions(text, message) {
 }
 
 function isTranslationRequest(text) {
-  return /^translate\s*\/\s*/i.test(text);
+  return /^t\s*\/\s*/i.test(text);
 }
 
 function removeTranslationTrigger(text) {
-  return text.replace(/^translate\s*\/\s*/i, "").trim();
+  return text.replace(/^t\s*\/\s*/i, "").trim();
 }
 
 async function askGroq(userText, isTranslation = false) {
@@ -93,7 +112,7 @@ async function askGroq(userText, isTranslation = false) {
         {
           role: "user",
           content: userText || (isTranslation
-            ? "使用者只輸入了 translate/，請簡短回覆：請輸入想翻譯的單字、片語或句子。"
+            ? "使用者只輸入了 t/，請簡短回覆：請輸入想翻譯的單字、片語或句子。"
             : "使用者只輸入了觸發詞，請簡短回覆：請貼上想潤飾的英文句子。"),
         },
       ],
