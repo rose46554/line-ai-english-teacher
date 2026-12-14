@@ -25,6 +25,15 @@ const teacherInstructions = `
 保留原本想表達的語氣（例如正式、口語、開玩笑或曖昧）；不要過度糾正，一次最多指出三個重點。
 `.trim();
 
+const translationInstructions = `
+你是 LINE 群組裡的中英翻譯助手。請使用繁體中文，語氣自然、簡短、清楚。
+使用者輸入英文時，翻譯成自然的繁體中文；使用者輸入中文時，翻譯成自然、符合英語系國家用詞習慣的英文。
+支援單字、片語和完整句子。不要逐字直譯，要根據語境選擇最自然的翻譯。
+請只輸出以下格式，不要增加其他內容：
+翻譯：
+（翻譯結果）
+`.trim();
+
 function requireConfig() {
   const missing = [
     ["LINE_CHANNEL_SECRET", lineSecret],
@@ -62,7 +71,15 @@ function removeBotMentions(text, message) {
   return result.trim();
 }
 
-async function askGroq(userText) {
+function isTranslationRequest(text) {
+  return /^translate\s*\/\s*/i.test(text);
+}
+
+function removeTranslationTrigger(text) {
+  return text.replace(/^translate\s*\/\s*/i, "").trim();
+}
+
+async function askGroq(userText, isTranslation = false) {
   const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: {
@@ -72,8 +89,13 @@ async function askGroq(userText) {
     body: JSON.stringify({
       model,
       messages: [
-        { role: "system", content: teacherInstructions },
-        { role: "user", content: userText || "使用者只輸入了觸發詞，請簡短回覆：請貼上想潤飾的英文句子。" },
+        { role: "system", content: isTranslation ? translationInstructions : teacherInstructions },
+        {
+          role: "user",
+          content: userText || (isTranslation
+            ? "使用者只輸入了 translate/，請簡短回覆：請輸入想翻譯的單字、片語或句子。"
+            : "使用者只輸入了觸發詞，請簡短回覆：請貼上想潤飾的英文句子。"),
+        },
       ],
       temperature: 0.2,
       max_completion_tokens: 2048,
@@ -113,7 +135,12 @@ async function handleWebhook(payload) {
     const text = event.message.text;
     if (!shouldAnswer(event.message)) continue;
     try {
-      const answer = await askGroq(removeBotMentions(text, event.message));
+      const userText = removeBotMentions(text, event.message);
+      const translationRequest = isTranslationRequest(userText);
+      const answer = await askGroq(
+        translationRequest ? removeTranslationTrigger(userText) : userText,
+        translationRequest,
+      );
       await replyToLine(event.replyToken, answer);
     } catch (error) {
       console.error(error);
